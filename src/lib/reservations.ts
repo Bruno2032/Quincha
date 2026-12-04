@@ -567,3 +567,12 @@ export async function dayStats(date: string) {
     activeCovers: get("pending").covers + get("confirmed").covers,
   };
 }
+
+// Elimina una reserva que ya no está activa (cancelada, asistida o no asistida).
+export async function deleteReservation(id: string) {
+  const [row] = await query<{ status: string }>("select status from reservations where id = $1", [id]);
+  if (!row) throw new ReservationError("NOT_FOUND", "Reserva no encontrada", 404);
+  if (ACTIVE.includes(row.status as ReservationStatus))
+    throw new ReservationError("NOT_ACTIVE", "Primero cancelá la reserva para poder eliminarla.", 409);
+  await query("delete from reservations where id = $1", [id]);
+}
