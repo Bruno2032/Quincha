@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { customerSchema, fieldErrors, type Seating } from "@/lib/validation";
 import { formatLongDate } from "@/lib/time";
 import { instagramUrl, phoneUrl, restaurant, whatsappUrl } from "@/config/restaurant";
@@ -25,6 +25,34 @@ type Done = {
   emailSent: boolean;
 };
 
+// La reserva activa queda guardada en este navegador: al recargar o volver,
+// se muestra la misma reserva y no se puede crear otra hasta cancelarla.
+const STORE_KEY = "quincha_reserva";
+const ACTIVE_STATUSES = ["pending", "confirmed"];
+
+function saveMine(code: string, email: string) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ code, email }));
+  } catch {}
+}
+
+function readMine(): { code: string; email: string } | null {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw);
+    return typeof v?.code === "string" && typeof v?.email === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearMine() {
+  try {
+    localStorage.removeItem(STORE_KEY);
+  } catch {}
+}
+
 export function Booking() {
   const [step, setStep] = useState(0);
   const [date, setDate] = useState<string | null>(null);
@@ -40,6 +68,51 @@ export function Booking() {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [cancelAsk, setCancelAsk] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  // Al cargar, si hay una reserva guardada en este navegador, la vuelve a mostrar.
+  useEffect(() => {
+    const mine = readMine();
+    if (!mine) return;
+    let alive = true;
+    setRestoring(true);
+    fetch("/api/reservations/manage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "lookup", code: mine.code, email: mine.email }),
+    })
+      .then(async (res) => {
+        const j = await res.json().catch(() => ({}));
+        if (!alive) return;
+        const r = j.reservation;
+        if (res.ok && r && ACTIVE_STATUSES.includes(r.status)) {
+          setDone({
+            code: r.code,
+            name: r.name,
+            date: r.date,
+            time: r.time,
+            partySize: r.partySize,
+            seating: r.seating,
+            status: r.status,
+            email: mine.email,
+            emailSent: false,
+          });
+        } else {
+          clearMine();
+        }
+      })
+      .catch(() => {
+        if (alive) setBanner("No pudimos verificar tu reserva por la conexión. Recargá la página para revisarla.");
+      })
+      .finally(() => {
+        if (alive) setRestoring(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const maxParty = meta?.maxPartySize ?? 10;
   const partyOptions = Math.max(0, Math.min(maxParty, slotRemaining));
@@ -76,6 +149,7 @@ export function Booking() {
       const j = await res.json().catch(() => ({}));
       if (res.ok && j.reservation) {
         setDone({ ...j.reservation, emailSent: j.emailSent });
+        saveMine(j.reservation.code, j.reservation.email);
         requestAnimationFrame(() => top.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
         return;
       }
@@ -116,14 +190,37 @@ export function Booking() {
     }
   }
 
-  function reset() {
-    setDone(null);
-    setDate(null);
-    setTime(null);
-    setSeating(null);
-    setParty(null);
-    setForm({ name: "", phone: "", email: "", comments: "", website: "" });
-    setStep(0);
+  async function cancelMine() {
+    if (!done) return;
+    setCancelling(true);
+    setBanner(null);
+    try {
+      const res = await fetch("/api/reservations/manage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel", code: done.code, email: done.email }),
+      });
+      const j = await res.json().catch(() => ({}));
+      setCancelAsk(false);
+      if (res.ok) {
+        clearMine();
+        setDone(null);
+        setDate(null);
+        setTime(null);
+        setSeating(null);
+        setParty(null);
+        setForm({ name: "", phone: "", email: "", comments: "", website: "" });
+        setStep(0);
+        setBanner("Tu reserva fue cancelada. Si querés, podés reservar otra mesa.");
+      } else {
+        setBanner(j.error ?? "No pudimos cancelar la reserva. Intentá de nuevo.");
+      }
+    } catch {
+      setCancelAsk(false);
+      setBanner("Sin conexión. No pudimos cancelar tu reserva: intentá de nuevo.");
+    } finally {
+      setCancelling(false);
+    }
   }
 
   const contact = (
@@ -147,6 +244,14 @@ export function Booking() {
   );
 
   // ---------------------------------------------------------------- confirmado
+  if (restoring && !done) {
+    return (
+      <div className="border border-carbon/10 bg-[#f7f3ec] p-8 font-sans text-sm text-tinta md:p-12">
+        Buscando tu reserva…
+      </div>
+    );
+  }
+
   if (done) {
     const pending = done.status === "pending";
     return (
@@ -191,15 +296,37 @@ export function Booking() {
             : "Guardá tu número de confirmación: lo necesitás para modificar o cancelar tu reserva."}
         </p>
 
-        <div className="relative mt-10 flex flex-col gap-3 sm:flex-row">
-          <button type="button" onClick={() => downloadIcs(done)} className="btn-ghost-light">
+        {banner && (
+          <div role="alert" className="fade-in relative mt-8 border-l-2 border-brasa-soft bg-hueso/[0.06] px-4 py-3 font-sans text-sm text-hueso">
+            {banner}
+          </div>
+        )}
+
+        <div className="relative mt-10">
+          {cancelAsk ? (
+            <div className="fade-in flex flex-col gap-3 sm:flex-row sm:items-center">
+              <p className="font-sans text-hueso/80">¿Seguro que querés cancelar tu reserva?</p>
+              <div className="flex gap-3">
+                <button type="button" onClick={cancelMine} disabled={cancelling} className="btn-brasa">
+                  {cancelling ? "Cancelando…" : "Sí, cancelar"}
+                </button>
+                <button type="button" onClick={() => setCancelAsk(false)} disabled={cancelling} className="btn-ghost-light">
+                  No, mantenerla
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <button type="button" onClick={() => setCancelAsk(true)} className="btn-ghost-light">
+                Cancelar mi reserva
+              </button>
+              <a href="#inicio" className="btn-brasa">
+                Volver al menú principal
+              </a>
+            </div>
+          )}
+          <button type="button" onClick={() => downloadIcs(done)} className="mt-6 block font-sans text-sm text-hueso/55 underline underline-offset-4 hover:text-hueso">
             Agregar al calendario
-          </button>
-          <a href={`/reserva/gestionar?codigo=${done.code}`} className="btn-ghost-light">
-            Modificar o cancelar
-          </a>
-          <button type="button" onClick={reset} className="btn font-sans text-hueso/60 hover:text-hueso">
-            Nueva reserva
           </button>
         </div>
       </div>
