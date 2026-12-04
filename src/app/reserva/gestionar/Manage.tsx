@@ -12,14 +12,15 @@ type R = {
   time: string;
   partySize: number;
   seating: "adentro" | "afuera";
-  status: "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
+  status: "pending" | "waitlist" | "confirmed" | "cancelled" | "completed" | "no_show";
   comments: string | null;
   canChange: boolean;
   limitHours: number;
 };
 
 const STATUS: Record<R["status"], string> = {
-  pending: "Pendiente de confirmación",
+  pending: "Pedido enviado",
+  waitlist: "En lista de espera",
   confirmed: "Confirmada",
   cancelled: "Cancelada",
   completed: "Finalizada",
@@ -96,7 +97,7 @@ export function Manage() {
       </form>
     );
 
-  const active = r.status === "pending" || r.status === "confirmed";
+  const active = r.status === "pending" || r.status === "waitlist" || r.status === "confirmed";
 
   return (
     <div className="mt-12 space-y-6">
@@ -111,7 +112,7 @@ export function Manage() {
           </div>
           <span
             className={`px-3 py-1.5 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] ${
-              r.status === "confirmed" ? "bg-salvia/20 text-[#4f5540]" : r.status === "pending" ? "bg-tostado/25 text-[#7a5a36]" : "bg-carbon/10 text-tinta"
+              r.status === "confirmed" ? "bg-salvia/20 text-[#4f5540]" : r.status === "pending" || r.status === "waitlist" ? "bg-tostado/25 text-[#7a5a36]" : "bg-carbon/10 text-tinta"
             }`}
           >
             {STATUS[r.status]}
