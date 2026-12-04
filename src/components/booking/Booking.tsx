@@ -23,12 +23,14 @@ type Done = {
   status: string;
   email: string;
   emailSent: boolean;
+  waitMinutes?: number | null;
+  readyAt?: string | null;
 };
 
 // La reserva activa queda guardada en este navegador: al recargar o volver,
 // se muestra la misma reserva y no se puede crear otra hasta cancelarla.
 const STORE_KEY = "quincha_reserva";
-const ACTIVE_STATUSES = ["pending", "confirmed"];
+const ACTIVE_STATUSES = ["pending", "waitlist", "confirmed"];
 
 function saveMine(code: string, email: string) {
   try {
@@ -98,6 +100,8 @@ export function Booking() {
             status: r.status,
             email: mine.email,
             emailSent: false,
+            waitMinutes: r.waitMinutes,
+            readyAt: r.readyAt,
           });
         } else {
           clearMine();
@@ -190,6 +194,39 @@ export function Booking() {
     }
   }
 
+  // Mientras el pedido está pendiente o en espera, consulta cada minuto si el equipo ya respondió.
+  // (El límite del servidor es 20 consultas cada 10 minutos, por eso no se consulta más seguido.)
+  useEffect(() => {
+    if (!done || !(done.status === "pending" || done.status === "waitlist")) return;
+    let alive = true;
+    const check = async () => {
+      const mine = readMine();
+      if (!mine) return;
+      try {
+        const res = await fetch("/api/reservations/manage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "lookup", code: mine.code, email: mine.email }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!alive || !res.ok || !j.reservation) return;
+        const r = j.reservation;
+        if (ACTIVE_STATUSES.includes(r.status)) {
+          setDone((prev) => (prev ? { ...prev, status: r.status, waitMinutes: r.waitMinutes, readyAt: r.readyAt } : prev));
+        } else {
+          clearMine();
+          setDone(null);
+          setBanner("Tu pedido no pudo confirmarse. Podés pedir otra mesa en otro horario.");
+        }
+      } catch {}
+    };
+    const id = setInterval(check, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [done?.code, done?.status]);
+
   async function cancelMine() {
     if (!done) return;
     setCancelling(true);
@@ -254,6 +291,23 @@ export function Booking() {
 
   if (done) {
     const pending = done.status === "pending";
+    const waiting = done.status === "waitlist";
+    const ready = done.status === "confirmed" && !!done.readyAt;
+    const title = pending
+      ? "PEDIDO ENVIADO"
+      : waiting
+        ? "ESTÁS EN LISTA DE ESPERA"
+        : ready
+          ? "¡TU MESA ESTÁ LISTA!"
+          : "¡TU MESA ESTÁ CONFIRMADA!";
+    const text = pending
+      ? "Recibimos tu pedido de mesa. En unos 5 minutos te decimos si quedó confirmada, si quedaste en lista de espera o si no hay lugar. También te avisamos por correo."
+      : waiting
+        ? `En este momento no hay mesas libres. Tu demora estimada es de aprox. ${done.waitMinutes ?? "pocos"} minutos. Te avisamos cuando tu mesa esté lista.`
+        : ready
+          ? "Ya podés venir."
+          : "Tu mesa está confirmada para esa hora.";
+    const statusLabel = pending ? "Pedido enviado" : waiting ? "En lista de espera" : "Confirmada";
     return (
       <div ref={top} className="step-in relative overflow-hidden bg-carbon p-8 text-hueso md:p-14">
         <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(181,83,46,.45),transparent_65%)] blur-2xl" />
@@ -261,11 +315,9 @@ export function Booking() {
           <circle cx="26" cy="26" r="24" />
           <path d="M15 27l7 7 15-16" />
         </svg>
-        <h3 className="display relative mt-8 text-[clamp(2.1rem,5vw,3.6rem)] font-light leading-[1.02]">¡TU MESA TE ESTÁ ESPERANDO!</h3>
+        <h3 className="display relative mt-8 text-[clamp(2.1rem,5vw,3.6rem)] font-light leading-[1.02]">{title}</h3>
         <p className="relative mt-4 max-w-lg font-sans text-hueso/70">
-          {pending
-            ? "Tu reserva quedó registrada y está pendiente de confirmación por el equipo de Quincha. Te avisaremos por correo."
-            : "Tu reserva está confirmada."}
+          {text}
         </p>
 
         <dl className="relative mt-10 grid grid-cols-2 gap-px bg-hueso/10 font-sans md:grid-cols-3">
@@ -275,7 +327,7 @@ export function Booking() {
             ["Horario", `${done.time} h`],
             ["Personas", String(done.partySize)],
             ["Ubicación", done.seating === "afuera" ? "Afuera (terraza)" : "Adentro"],
-            ["Estado", pending ? "Pendiente de confirmación" : "Confirmada"],
+            ["Estado", statusLabel],
           ].map(([k, v]) => (
             <div key={k} className={`bg-carbon p-5 ${k === "Estado" ? "col-span-2 md:col-span-1" : ""}`}>
               <dt className="text-[10px] font-semibold uppercase tracking-[0.22em] text-hueso/45">{k}</dt>
@@ -325,9 +377,11 @@ export function Booking() {
               </a>
             </div>
           )}
-          <button type="button" onClick={() => downloadIcs(done)} className="mt-6 block font-sans text-sm text-hueso/55 underline underline-offset-4 hover:text-hueso">
-            Agregar al calendario
-          </button>
+          {!pending && !waiting && (
+            <button type="button" onClick={() => downloadIcs(done)} className="mt-6 block font-sans text-sm text-hueso/55 underline underline-offset-4 hover:text-hueso">
+              Agregar al calendario
+            </button>
+          )}
         </div>
       </div>
     );
