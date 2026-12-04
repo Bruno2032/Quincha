@@ -1,29 +1,53 @@
 import type { NextRequest } from "next/server";
-import { createReservation } from "@/lib/reservations";
+import { z } from "zod";
+import { requireAdmin } from "@/lib/admin";
+import { changeReservation, deleteReservation, setAdminNotes, setStatus } from "@/lib/reservations";
 import { sendReservationEmail } from "@/lib/email";
-import { handleError, json, rateLimit, sameOrigin, tooMany } from "@/lib/http";
+import { handleError, json, sameOrigin } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+const schema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("status"), status: z.enum(["pending", "confirmed", "cancelled", "completed", "no_show"]) }),
+  z.object({ action: z.literal("change"), date: z.string(), time: z.string(), partySize: z.coerce.number().int() }),
+  z.object({ action: z.literal("notes"), notes: z.string().max(1000) }),
+]);
+
+export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   if (!sameOrigin(req)) return json({ error: "Origen no permitido" }, 403);
-  if (!rateLimit(req, "create", 8, 10 * 60_000)) return tooMany();
-  let body: unknown;
+  if (!(await requireAdmin(req))) return json({ error: "No autorizado" }, 401);
+  const { id } = await ctx.params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Reserva no encontrada" }, 404);
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return json({ error: "Datos inválidos" }, 400);
+  const b = parsed.data;
   try {
-    body = await req.json();
-  } catch {
-    return json({ error: "Solicitud inválida" }, 400);
+    let emailSent = false;
+    if (b.action === "status") {
+      const r = await setStatus(id, b.status);
+      if (b.status === "confirmed") emailSent = await sendReservationEmail("confirmed", r);
+      if (b.status === "cancelled") emailSent = await sendReservationEmail("cancelled", r);
+      return json({ reservation: r, emailSent });
+    }
+    if (b.action === "change") {
+      const r = await changeReservation(id, b, "admin");
+      emailSent = await sendReservationEmail("modified", r);
+      return json({ reservation: r, emailSent });
+    }
+    return json({ reservation: await setAdminNotes(id, b.notes) });
+  } catch (e) {
+    return handleError(e);
   }
+}
+
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  if (!sameOrigin(req)) return json({ error: "Origen no permitido" }, 403);
+  if (!(await requireAdmin(req))) return json({ error: "No autorizado" }, 401);
+  const { id } = await ctx.params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Reserva no encontrada" }, 404);
   try {
-    const r = await createReservation(body);
-    const emailSent = await sendReservationEmail("created", r);
-    return json(
-      {
-        reservation: { code: r.code, name: r.name, date: r.date, time: r.time, partySize: r.partySize, seating: r.seating, status: r.status, email: r.email },
-        emailSent,
-      },
-      201,
-    );
+    await deleteReservation(id);
+    return json({ ok: true });
   } catch (e) {
     return handleError(e);
   }
