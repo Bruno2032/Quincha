@@ -106,7 +106,6 @@ export function Stage() {
   const dark = tone === "dark";
   const last = index === ids.length - 1;
   const nextLabel = last ? "Volver al inicio" : SECTIONS[index + 1].label;
-  const inBooking = ids[index] === "reservas";
 
   return (
     <>
@@ -186,17 +185,11 @@ export function Stage() {
         >
           <Arrow up />
         </button>
-        {inBooking ? (
-          <div className={`flex flex-1 items-center justify-center gap-2 border backdrop-blur ${dark ? "border-hueso/25 bg-carbon/50" : "border-carbon/15 bg-hueso/80"}`}>
-            {SECTIONS.map((s, i) => (
-              <span key={s.id} className={`h-[6px] rounded-full transition-all ${i === index ? "w-6 bg-brasa" : "w-[6px] bg-carbon/25"}`} />
-            ))}
-          </div>
-        ) : (
-          <a href="#reservas" className="btn-brasa flex-1 !px-3 !py-4 shadow-[0_18px_40px_-12px_rgba(23,19,16,.55)]">
-            Reservar ahora
-          </a>
-        )}
+        <div className={`flex flex-1 items-center justify-center gap-2 border backdrop-blur ${dark ? "border-hueso/25 bg-carbon/50" : "border-carbon/15 bg-hueso/80"}`}>
+          {SECTIONS.map((s, i) => (
+            <span key={s.id} className={`h-[6px] rounded-full transition-all ${i === index ? "w-6 bg-brasa" : "w-[6px] bg-carbon/25"}`} />
+          ))}
+        </div>
         <button
           type="button"
           onClick={() => go(last ? 0 : index + 1)}
