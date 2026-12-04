@@ -20,3 +20,14 @@ export async function checkCredentials(email: string, password: string) {
   const ok = await bcrypt.compare(password, hash);
   return ok && rows[0] ? rows[0].email : null;
 }
+
+// Ingreso solo con contraseña: se compara contra todos los administradores
+// y se devuelve el correo de quien coincide (queda registrado en la sesión).
+export async function checkPassword(password: string) {
+  const rows = await query<{ email: string; password_hash: string }>("select email, password_hash from admin_users");
+  let found: string | null = null;
+  for (const r of rows) {
+    if (await bcrypt.compare(password, r.password_hash)) found = found ?? r.email;
+  }
+  return found;
+}
