@@ -11,27 +11,32 @@ export function isEmailConfigured() {
   return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 }
 
-type Kind = "created" | "confirmed" | "modified" | "cancelled";
+type Kind = "created" | "confirmed" | "modified" | "cancelled" | "waitlist" | "ready";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 function subject(kind: Kind, r: Reservation) {
   return {
-    created: r.status === "confirmed" ? `Tu mesa en Quincha está confirmada · ${r.code}` : `Recibimos tu reserva en Quincha · ${r.code}`,
+    created: r.status === "confirmed" ? `Tu mesa en Quincha está confirmada · ${r.code}` : `Recibimos tu pedido de mesa en Quincha · ${r.code}`,
     confirmed: `Tu reserva en Quincha está confirmada · ${r.code}`,
     modified: `Actualizamos tu reserva en Quincha · ${r.code}`,
     cancelled: `Tu reserva en Quincha fue cancelada · ${r.code}`,
+    waitlist: `Estás en lista de espera en Quincha · ${r.code}`,
+    ready: `¡Tu mesa en Quincha está lista! · ${r.code}`,
   }[kind];
 }
 
 function intro(kind: Kind, r: Reservation) {
+  if (kind === "ready") return "Tu mesa ya está lista. Podés venir cuando quieras.";
+  if (kind === "waitlist")
+    return `En este momento no hay mesas libres. Tu demora estimada es de aprox. ${r.waitMinutes ?? "pocos"} minutos. Te avisamos por este correo cuando tu mesa esté lista.`;
   if (kind === "cancelled") return "Tu reserva fue cancelada. Si fue un error, podés volver a reservar cuando quieras.";
   if (kind === "modified")
     return r.status === "pending"
       ? "Registramos los cambios. Te avisaremos cuando el equipo confirme la nueva reserva."
       : "Registramos los cambios en tu reserva.";
   if (kind === "confirmed" || r.status === "confirmed") return "Tu mesa te está esperando. Estos son los datos de tu reserva:";
-  return "Recibimos tu solicitud. El equipo de Quincha la revisará y te enviará la confirmación.";
+  return "Recibimos tu pedido de mesa. En unos 5 minutos te avisamos por correo si quedó confirmada, si quedaste en lista de espera o si no hay lugar.";
 }
 
 export function reservationEmailHtml(kind: Kind, r: Reservation) {
