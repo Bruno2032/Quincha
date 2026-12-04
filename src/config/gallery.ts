@@ -16,10 +16,10 @@ export type Photo = {
 };
 
 export const heroPhoto: Photo = {
-  src: "/fotos/salon-noche.jpg",
+  src: "/fotos/salon-noche-hero.jpg",
   alt: "Salón de Quincha de noche, con su gran lámpara de fibras y mesas de madera",
   category: "Salón",
-  position: "center 38%",
+  position: "center 30%",
 };
 
 export const experiencePhotos: [Photo, Photo] = [
