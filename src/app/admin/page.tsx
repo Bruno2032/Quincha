@@ -6,7 +6,7 @@ import { addDays, formatLongDate } from "@/lib/time";
 // ============================================================================
 // Tipos
 // ============================================================================
-type Status = "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
+type Status = "pending" | "waitlist" | "confirmed" | "cancelled" | "completed" | "no_show";
 type Res = {
   id: string;
   code: string;
@@ -21,6 +21,8 @@ type Res = {
   status: Status;
   cancelledBy: "customer" | "admin" | null;
   adminNotes: string | null;
+  waitMinutes: number | null;
+  readyAt: string | null;
   createdAt: string;
 };
 type Stats = {
@@ -46,6 +48,7 @@ type Hour = { weekday: number; label: string | null; startTime: string; lastSeat
 
 const STATUS: Record<Status, { label: string; cls: string }> = {
   pending: { label: "Pendiente", cls: "bg-tostado/25 text-[#7a5a36]" },
+  waitlist: { label: "En espera", cls: "bg-brasa/20 text-brasa-2" },
   confirmed: { label: "Confirmada", cls: "bg-salvia/25 text-[#4f5540]" },
   cancelled: { label: "Cancelada", cls: "bg-carbon/10 text-tinta line-through" },
   completed: { label: "Asistió", cls: "bg-carbon text-hueso" },
@@ -143,6 +146,7 @@ function Reservations({ notify }: { notify: (m: string, e?: boolean) => void }) 
   const [editing, setEditing] = useState<Res | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<{ id: string; min: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -175,9 +179,13 @@ function Reservations({ notify }: { notify: (m: string, e?: boolean) => void }) 
 
   async function act(r: Res, body: Record<string, unknown>, ok: string) {
     try {
-      const j = await api<{ emailSent?: boolean }>(`/api/admin/reservations/${r.id}`, { method: "PATCH", body: JSON.stringify(body) });
-      notify(ok + (j.emailSent ? " · correo enviado al cliente" : ""));
+      const j = await api<{ emailSent?: boolean; notified?: { name: string } | null }>(`/api/admin/reservations/${r.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      });
+      notify(ok + (j.emailSent ? " · correo enviado al cliente" : "") + (j.notified ? ` · se avisó a ${j.notified.name}` : ""));
       setConfirmCancel(null);
+      setWaiting(null);
       load();
     } catch (e) {
       notify((e as Error).message, true);
@@ -339,6 +347,7 @@ function Reservations({ notify }: { notify: (m: string, e?: boolean) => void }) 
                             <span className={`inline-block px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${STATUS[r.status].cls}`}>
                               {STATUS[r.status].label}
                             </span>
+                            {r.status === "waitlist" && r.waitMinutes && <span className="ml-2 text-xs text-tinta">demora aprox. {r.waitMinutes} min</span>}
                             {r.status === "cancelled" && r.cancelledBy && (
                               <span className="ml-2 text-xs text-tinta">por {r.cancelledBy === "customer" ? "el cliente" : "el restaurante"}</span>
                             )}
@@ -354,15 +363,45 @@ function Reservations({ notify }: { notify: (m: string, e?: boolean) => void }) 
                               </>
                             ) : (
                               <>
-                                {r.status === "pending" && (
-                                  <Btn tone="primary" onClick={() => act(r, { action: "status", status: "confirmed" }, "Reserva confirmada")}>
-                                    Confirmar
+                                {waiting?.id === r.id ? (
+                                  <>
+                                    <label className="flex items-center gap-2 text-xs text-tinta">
+                                      Demora aprox.
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={600}
+                                        value={waiting.min}
+                                        onChange={(e) => setWaiting({ id: r.id, min: e.target.value })}
+                                        className="w-20 border border-carbon/20 bg-white px-2 py-1.5 text-sm text-carbon"
+                                        aria-label="Demora en minutos"
+                                      />
+                                      min
+                                    </label>
+                                    <Btn tone="primary" onClick={() => act(r, { action: "waitlist", minutes: Number(waiting.min) }, "Puesta en lista de espera")}>
+                                      Poner en espera
+                                    </Btn>
+                                    <Btn onClick={() => setWaiting(null)}>Volver</Btn>
+                                  </>
+                                ) : (
+                                  r.status === "pending" && (
+                                    <>
+                                      <Btn tone="primary" onClick={() => act(r, { action: "status", status: "confirmed" }, "Mesa confirmada")}>
+                                        Confirmar mesa
+                                      </Btn>
+                                      <Btn onClick={() => setWaiting({ id: r.id, min: "30" })}>Lista de espera</Btn>
+                                    </>
+                                  )
+                                )}
+                                {r.status === "waitlist" && (
+                                  <Btn tone="primary" onClick={() => act(r, { action: "ready" }, "Avisamos que la mesa está lista")}>
+                                    Mesa lista
                                   </Btn>
                                 )}
                                 {active && today && r.date <= today && (
                                   <>
                                     <Btn onClick={() => act(r, { action: "status", status: "completed" }, "Marcada como asistió")}>Asistió</Btn>
-                                    <Btn onClick={() => act(r, { action: "status", status: "no_show" }, "Marcada como no asistió")}>No vino</Btn>
+                                    <Btn onClick={() => act(r, { action: "no_show" }, "Marcada como no asistió")}>No asistió</Btn>
                                   </>
                                 )}
                                 {active && <Btn onClick={() => setEditing(r)}>Modificar</Btn>}
