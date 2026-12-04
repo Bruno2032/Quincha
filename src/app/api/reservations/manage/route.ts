@@ -22,6 +22,8 @@ const publicView = (r: Reservation, canChange: boolean, limitHours: number) => (
   seating: r.seating,
   status: r.status,
   comments: r.comments,
+  waitMinutes: r.waitMinutes,
+  readyAt: r.readyAt,
   canChange,
   limitHours,
 });
