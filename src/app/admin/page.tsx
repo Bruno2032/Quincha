@@ -142,6 +142,7 @@ function Reservations({ notify }: { notify: (m: string, e?: boolean) => void }) 
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Res | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -177,6 +178,17 @@ function Reservations({ notify }: { notify: (m: string, e?: boolean) => void }) 
       const j = await api<{ emailSent?: boolean }>(`/api/admin/reservations/${r.id}`, { method: "PATCH", body: JSON.stringify(body) });
       notify(ok + (j.emailSent ? " · correo enviado al cliente" : ""));
       setConfirmCancel(null);
+      load();
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  }
+
+  async function remove(r: Res) {
+    try {
+      await api(`/api/admin/reservations/${r.id}`, { method: "DELETE" });
+      notify("Reserva eliminada del historial");
+      setConfirmDelete(null);
       load();
     } catch (e) {
       notify((e as Error).message, true);
@@ -362,6 +374,20 @@ function Reservations({ notify }: { notify: (m: string, e?: boolean) => void }) 
                                 {!active && (
                                   <Btn onClick={() => act(r, { action: "status", status: "confirmed" }, "Reserva reactivada")}>Reactivar</Btn>
                                 )}
+                                {!active &&
+                                  (confirmDelete === r.id ? (
+                                    <>
+                                      <span className="self-center text-xs text-tinta">¿Eliminar del historial?</span>
+                                      <Btn tone="danger" onClick={() => remove(r)}>
+                                        Sí, eliminar
+                                      </Btn>
+                                      <Btn onClick={() => setConfirmDelete(null)}>No</Btn>
+                                    </>
+                                  ) : (
+                                    <Btn tone="danger" onClick={() => setConfirmDelete(r.id)}>
+                                      Eliminar
+                                    </Btn>
+                                  ))}
                               </>
                             )}
                           </div>
