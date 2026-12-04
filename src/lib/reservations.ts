@@ -22,8 +22,9 @@ export type Settings = {
 
 export type OpeningHour = { id: string; weekday: number; label: string | null; startTime: string; lastSeating: string };
 
-export type ReservationStatus = "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
-export const ACTIVE: ReservationStatus[] = ["pending", "confirmed"];
+export type ReservationStatus = "pending" | "waitlist" | "confirmed" | "cancelled" | "completed" | "no_show";
+// Activas: ocupan la identidad de la persona ese día (no se puede duplicar).
+export const ACTIVE: ReservationStatus[] = ["pending", "waitlist", "confirmed"];
 
 export type Reservation = {
   id: string;
@@ -39,6 +40,8 @@ export type Reservation = {
   status: ReservationStatus;
   cancelledBy: "customer" | "admin" | null;
   adminNotes: string | null;
+  waitMinutes: number | null;
+  readyAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -192,11 +195,12 @@ function dateStatusBase(date: string, s: Settings, hours: OpeningHour[], blocked
   return null;
 }
 
-function buildSlots(date: string, party: number, s: Settings, hours: OpeningHour[], booked: Map<string, number>): Slot[] {
+// Los pedidos no tienen límite de cupo: cualquiera puede pedir un horario.
+// El equipo decide después si confirma, pone en lista de espera o cancela.
+function buildSlots(date: string, party: number, s: Settings, hours: OpeningHour[], _booked: Map<string, number>): Slot[] {
   return slotsFor(date, hours, s.slotMinutes).map((time) => {
-    const remaining = Math.max(0, s.capacityPerSlot - (booked.get(`${date} ${time}`) ?? 0));
     const tooSoon = minutesUntil(s.timezone, date, time) < s.minAdvanceMinutes;
-    return { time, remaining: tooSoon ? 0 : remaining, available: !tooSoon && remaining >= party };
+    return { time, remaining: s.maxPartySize, available: !tooSoon && party <= s.maxPartySize };
   });
 }
 
@@ -291,14 +295,6 @@ async function assertSlotBookable(
     throw new ReservationError("SLOT_INVALID", "Ese horario no está disponible para reservas.", 409, "time");
   if (minutesUntil(s.timezone, date, time) < s.minAdvanceMinutes)
     throw new ReservationError("SLOT_TOO_SOON", "Ese horario ya no admite reservas online.", 409, "time");
-  const [{ covers }] = await q<{ covers: string }>(
-    c,
-    `select coalesce(sum(party_size),0) covers from reservations
-      where date = $1 and time = $2 and status = any($3) and ($4::uuid is null or id <> $4::uuid)`,
-    [date, time, ACTIVE, excludeId ?? null],
-  );
-  if (Number(covers) + partySize > s.capacityPerSlot)
-    throw new ReservationError("SLOT_FULL", "Ese horario acaba de completarse. Elegí otro, por favor.", 409, "time");
 }
 
 async function assertNoDuplicate(c: Db, date: string, email: string, phoneDigits: string, excludeId?: string) {
@@ -328,7 +324,7 @@ function newCode() {
 }
 
 const SELECT = `select id, code, name, phone, email, party_size, date::text date, to_char(time,'HH24:MI') time, seating, comments,
-  status, cancelled_by, admin_notes, created_at, updated_at from reservations`;
+  status, cancelled_by, admin_notes, wait_minutes, ready_at, created_at, updated_at from reservations`;
 
 function mapRow(r: Record<string, unknown>): Reservation {
   return {
@@ -345,6 +341,8 @@ function mapRow(r: Record<string, unknown>): Reservation {
     status: r.status as ReservationStatus,
     cancelledBy: (r.cancelled_by as Reservation["cancelledBy"]) ?? null,
     adminNotes: (r.admin_notes as string) ?? null,
+    waitMinutes: r.wait_minutes == null ? null : Number(r.wait_minutes),
+    readyAt: r.ready_at ? new Date(r.ready_at as string).toISOString() : null,
     createdAt: new Date(r.created_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
   };
@@ -366,6 +364,14 @@ export async function createReservation(raw: unknown): Promise<Reservation> {
       const s = await getSettings(c);
       await assertSlotBookable(c, s, input);
       await assertNoDuplicate(c, input.date, input.email, phoneDigits);
+      // Se confirma sola solo si hay lugar de sobra; si no, queda pendiente para el equipo.
+      const [{ covers }] = await q<{ covers: string }>(
+        c,
+        "select coalesce(sum(party_size),0) covers from reservations where date = $1 and time = $2 and status in ('pending','confirmed')",
+        [input.date, input.time],
+      );
+      const fits = Number(covers) + input.partySize <= s.capacityPerSlot;
+      const status = s.autoConfirm && fits ? "confirmed" : "pending";
       for (let attempt = 0; attempt < 5; attempt++) {
         const code = newCode();
         const exists = await c.query("select 1 from reservations where code = $1", [code]);
@@ -385,7 +391,7 @@ export async function createReservation(raw: unknown): Promise<Reservation> {
             input.date,
             input.time,
             input.comments ?? null,
-            s.autoConfirm ? "confirmed" : "pending",
+            status,
             input.seating,
           ],
         );
@@ -575,4 +581,41 @@ export async function deleteReservation(id: string) {
   if (ACTIVE.includes(row.status as ReservationStatus))
     throw new ReservationError("NOT_ACTIVE", "Primero cancelá la reserva para poder eliminarla.", 409);
   await query("delete from reservations where id = $1", [id]);
+}
+
+// Pone una reserva pendiente en lista de espera, con la demora estimada en minutos.
+export async function setWaitlist(id: string, minutes: number) {
+  const current = await getReservation(id);
+  if (!current) throw new ReservationError("NOT_FOUND", "Reserva no encontrada", 404);
+  if (!["pending", "waitlist"].includes(current.status))
+    throw new ReservationError("NOT_ACTIVE", "Solo se puede poner en espera una reserva pendiente.", 409);
+  await query(
+    "update reservations set status = 'waitlist', wait_minutes = $2, wait_set_at = now(), updated_at = now() where id = $1",
+    [id, minutes],
+  );
+  return (await getReservation(id))!;
+}
+
+// Avisa que la mesa en espera ya está lista: pasa a confirmada.
+export async function markReady(id: string) {
+  const rows = await query<{ id: string }>(
+    "update reservations set status = 'confirmed', ready_at = now(), updated_at = now() where id = $1 and status = 'waitlist' returning id",
+    [id],
+  );
+  if (!rows.length) throw new ReservationError("NOT_ACTIVE", "Solo se puede avisar que la mesa está lista a una reserva en lista de espera.", 409);
+  return (await getReservation(id))!;
+}
+
+// No asistió: libera el lugar y avisa al primero de la lista de espera de ese día.
+export async function markNoShow(id: string) {
+  const current = await getReservation(id);
+  if (!current) throw new ReservationError("NOT_FOUND", "Reserva no encontrada", 404);
+  if (!ACTIVE.includes(current.status)) throw new ReservationError("NOT_ACTIVE", "La reserva ya no está activa.", 409);
+  await query("update reservations set status = 'no_show', updated_at = now() where id = $1", [id]);
+  const [next] = await query<{ id: string }>(
+    "select id from reservations where date = $1 and status = 'waitlist' order by wait_set_at asc nulls last, created_at asc limit 1",
+    [current.date],
+  );
+  const notified = next ? await markReady(next.id) : null;
+  return { reservation: (await getReservation(id))!, notified };
 }
