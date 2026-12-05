@@ -99,9 +99,6 @@ export function Menu() {
             ))}
             <div className="flex flex-wrap items-center justify-between gap-4 py-8">
               <p className="font-sans text-xs text-hueso/40">Precios en pesos argentinos.</p>
-              <a href="#reservas" className="btn-brasa !py-3.5">
-                Reservar una mesa
-              </a>
             </div>
           </div>
         </Reveal>
