@@ -15,25 +15,34 @@ export type Photo = {
   position?: string;
 };
 
-export const heroPhoto: Photo = {
-  src: "/fotos/salon-noche-hero.jpg",
-  alt: "Salón de Quincha de noche, con su gran lámpara de fibras y mesas de madera",
+// Inicio: en pantallas grandes (1600 px o más) se usa la foto horizontal;
+// en celulares, tablets y notebooks, la vertical. Se ven completas, sin estirar.
+export const heroPhotoWide: Photo = {
+  src: "/fotos/nuevas/salon-dia-nuevo.jpg",
+  alt: "Salón de Quincha con mesas de madera, lámparas de fibra y ventanales",
   category: "Salón",
-  position: "center 30%",
+  position: "center 50%",
 };
 
+export const heroPhotoTall: Photo = {
+  src: "/fotos/nuevas/salon-noche-nuevo.jpg",
+  alt: "Salón de Quincha de noche, con su gran lámpara de fibras y mesas de madera",
+  category: "Salón",
+  position: "center 35%",
+};
+
+// "Lo importante pasa alrededor de la mesa": platos que no se repiten en el resto del sitio.
 export const experiencePhotos: [Photo, Photo] = [
-  { src: "/fotos/plato-milanesa.jpg", alt: "Milanesa con huevo frito, jamón crudo y papas fritas", category: "Platos" },
-  { src: "/fotos/plato-bowl.jpg", alt: "Bowl de quinoa con brotes, frutos secos y flores comestibles", category: "Platos" },
+  { src: "/fotos/nuevas/pasta-camarones.jpg", alt: "Pasta negra con camarones en salsa cremosa", category: "Platos" },
+  { src: "/fotos/nuevas/empanadas.jpg", alt: "Dos empanadas fritas con salsa criolla", category: "Platos" },
 ];
 
-// Fotos disponibles sin usar por ahora: /fotos/salon-dia.jpg, /fotos/terraza.jpg, /fotos/salon-sillones.jpg
+// Galería: cada plato aparece una sola vez en todo el sitio.
 export const gallery: Photo[] = [
+  { src: "/fotos/nuevas/bife-limon.jpg", alt: "Bife a la parrilla con limón asado y romero", category: "Platos" },
+  { src: "/fotos/nuevas/arroz-salteado.jpg", alt: "Arroz salteado con vegetales de estación", category: "Platos" },
+  { src: "/fotos/nuevas/calamar-salsa.jpg", alt: "Calamares en salsa de tomate", category: "Platos" },
   { src: "/fotos/salon-noche.jpg", alt: "El salón de noche", category: "Salón", position: "center 40%" },
-  { src: "/fotos/plato-milanesa.jpg", alt: "Milanesa de la casa", category: "Platos" },
   { src: "/fotos/barra.jpg", alt: "La barra", category: "Bebidas" },
-  { src: "/fotos/tartar-salmon.jpg", alt: "Tartar de salmón", category: "Platos" },
-  { src: "/fotos/plato-bowl.jpg", alt: "Bowl de quinoa y brotes", category: "Platos" },
-  { src: "/fotos/entrada-crocantes.jpg", alt: "Bocados crocantes para empezar", category: "Platos" },
   { src: "/fotos/postre-flan.jpg", alt: "Flan casero con dulce de leche y crema", category: "Postres" },
 ];
