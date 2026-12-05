@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { heroPhoto } from "@/config/gallery";
+import { heroPhotoTall, heroPhotoWide } from "@/config/gallery";
 import { content } from "@/config/content";
 import { Brand, Mark } from "./Logo";
 import { Reveal } from "./Reveal";
@@ -13,17 +13,27 @@ export function Hero() {
       className="is-active grain relative isolate flex min-h-[100svh] items-center justify-center overflow-hidden bg-carbon text-hueso"
     >
       {/* Fondo */}
-      {heroPhoto.src ? (
+      {heroPhotoWide.src && heroPhotoTall.src ? (
         <div className="absolute inset-0 -z-10 overflow-hidden">
           <Image
-            src={heroPhoto.src}
-            alt={heroPhoto.alt}
+            src={heroPhotoWide.src}
+            alt={heroPhotoWide.alt}
             fill
             priority
-            quality={85}
-            sizes="100vw"
-            className="kb object-cover"
-            style={{ objectPosition: heroPhoto.position ?? "center" }}
+            quality={90}
+            sizes="(min-width: 1600px) 100vw, 0vw"
+            className="hidden object-cover min-[1600px]:block"
+            style={{ objectPosition: heroPhotoWide.position ?? "center" }}
+          />
+          <Image
+            src={heroPhotoTall.src}
+            alt={heroPhotoTall.alt}
+            fill
+            priority
+            quality={90}
+            sizes="(max-width: 1599px) 100vw, 0vw"
+            className="object-cover min-[1600px]:hidden"
+            style={{ objectPosition: heroPhotoTall.position ?? "center" }}
           />
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(23,19,16,.55)_0%,rgba(23,19,16,.72)_55%,rgba(23,19,16,.92)_100%)]" />
           <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-carbon/80 to-transparent" />
