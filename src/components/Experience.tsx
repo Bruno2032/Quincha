@@ -37,9 +37,6 @@ export function Experience() {
           </div>
 
           <Reveal delay={760} className="mt-9 flex flex-wrap gap-3">
-            <a href="#reservas" className="btn-brasa">
-              {content.cta.afterExperience}
-            </a>
             <a href="#carta" className="btn-ghost-dark">
               Ver la carta
             </a>
