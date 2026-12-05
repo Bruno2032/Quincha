@@ -6,24 +6,33 @@ import "./globals.css";
 import { instagramUrl, restaurant, siteUrl } from "@/config/restaurant";
 
 const description =
-  "Quincha · Comida & Encuentro. Reservá tu mesa online en segundos: elegí día, horario y cantidad de personas, y recibí tu confirmación.";
+  "Reservá tu mesa online en Quincha, Comida & Encuentro, en Del Viso (Pilar). Elegí día, horario y cantidad de personas, y te avisamos por mail.";
+
+const shareImage = "/fotos/nuevas/salon-dia-nuevo.jpg";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: { default: "Quincha · Comida & Encuentro | Reservá tu mesa", template: "%s · Quincha" },
+  title: { default: "Quincha · Comida & Encuentro en Del Viso", template: "%s · Quincha" },
   description,
   applicationName: "Quincha",
-  keywords: ["Quincha", "restaurante", "reservas", "reservar mesa", "Comida & Encuentro", "quincha.pilar"],
+  keywords: ["Quincha", "restaurante", "reservas", "reservar mesa", "Comida & Encuentro", "Del Viso", "Pilar", "quincha.pilar"],
   alternates: { canonical: "/" },
+  icons: { icon: "/favicon.svg", apple: "/favicon.svg" },
   openGraph: {
     type: "website",
     locale: "es_AR",
     url: siteUrl,
     siteName: "Quincha",
-    title: "Quincha · Comida & Encuentro",
+    title: "Quincha · Comida & Encuentro en Del Viso",
     description,
+    images: [{ url: shareImage, alt: "Salón de Quincha" }],
   },
-  twitter: { card: "summary_large_image", title: "Quincha · Comida & Encuentro", description },
+  twitter: {
+    card: "summary_large_image",
+    title: "Quincha · Comida & Encuentro en Del Viso",
+    description,
+    images: [shareImage],
+  },
   robots: { index: true, follow: true },
 };
 
