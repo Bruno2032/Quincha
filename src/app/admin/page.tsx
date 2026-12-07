@@ -70,7 +70,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 // Página
 // ============================================================================
 export default function Admin() {
-  const [tab, setTab] = useState<"reservas" | "disponibilidad">("reservas");
+  const [tab, setTab] = useState<"reservas" | "agenda" | "disponibilidad">("reservas");
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null);
   const notify = useCallback((msg: string, err = false) => {
     setToast({ msg, err });
@@ -87,7 +87,7 @@ export default function Admin() {
             </span>
             <Mark className="w-9 sm:hidden" />
             <nav className="flex gap-1" aria-label="Secciones del panel">
-              {(["reservas", "disponibilidad"] as const).map((t) => (
+              {(["reservas", "agenda", "disponibilidad"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -95,7 +95,7 @@ export default function Admin() {
                     tab === t ? "bg-carbon text-hueso" : "text-tinta hover:text-carbon"
                   }`}
                 >
-                  {t === "reservas" ? "Reservas" : "Disponibilidad"}
+                  {t === "reservas" ? "Reservas" : t === "agenda" ? "Agenda" : "Disponibilidad"}
                 </button>
               ))}
             </nav>
@@ -118,7 +118,7 @@ export default function Admin() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-8 md:px-8">
-        {tab === "reservas" ? <Reservations notify={notify} /> : <Availability notify={notify} />}
+        {tab === "reservas" ? <Reservations notify={notify} /> : tab === "agenda" ? <Agenda notify={notify} /> : <Availability notify={notify} />}
       </main>
 
       {toast && (
@@ -565,6 +565,238 @@ function EditModal({ r, onClose, onSaved, onError }: { r: Res; onClose: () => vo
 // ============================================================================
 // Disponibilidad
 // ============================================================================
+// ============================================================================
+// Agenda: vista del día por horario, con detalle y acciones rápidas
+// ============================================================================
+function Agenda({ notify }: { notify: (m: string, e?: boolean) => void }) {
+  const [date, setDate] = useState<string>("");
+  const [data, setData] = useState<{ reservations: Res[]; stats: Stats } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const p = new URLSearchParams();
+      if (date) p.set("date", date);
+      const j = await api<{ reservations: Res[]; stats: Stats }>(`/api/admin/reservations?${p}`);
+      if (!date) setDate(j.stats.today);
+      setData(j);
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setLoading(false);
+    }
+  }, [date, notify]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const reservas = useMemo(
+    () =>
+      (data?.reservations ?? [])
+        .filter((r) => r.status !== "cancelled")
+        .sort((a, b) => a.time.localeCompare(b.time) || a.name.localeCompare(b.name)),
+    [data],
+  );
+  const porHora = useMemo(() => {
+    const m = new Map<string, Res[]>();
+    for (const r of reservas) m.set(r.time, [...(m.get(r.time) ?? []), r]);
+    return [...m.entries()];
+  }, [reservas]);
+
+  const personas = (list: Res[]) => list.reduce((a, r) => a + r.partySize, 0);
+  const sel = reservas.find((r) => r.id === openId) ?? null;
+  const today = data?.stats.today;
+  const pasado = !!(sel && today && sel.date <= today);
+
+  async function act(r: Res, body: Record<string, unknown>, ok: string) {
+    try {
+      await api(`/api/admin/reservations/${r.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      notify(ok);
+      setConfirmCancel(false);
+      load();
+    } catch (e) {
+      notify((e as Error).message, true);
+    }
+  }
+
+  return (
+    <div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="eyebrow text-brasa">Agenda</p>
+          <h1 className="display mt-2 text-3xl first-letter:uppercase md:text-4xl">{date ? formatLongDate(date) : "Agenda"}</h1>
+        </div>
+        <div className="flex items-center">
+          <button className="border border-carbon/15 bg-white px-3 py-2 text-sm hover:border-carbon" onClick={() => date && setDate(addDays(date, -1))} aria-label="Día anterior">
+            ←
+          </button>
+          <input type="date" className="admin-input !w-auto !py-[7px]" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Fecha" />
+          <button className="border border-carbon/15 bg-white px-3 py-2 text-sm hover:border-carbon" onClick={() => date && setDate(addDays(date, 1))} aria-label="Día siguiente">
+            →
+          </button>
+          {today && date !== today && (
+            <button className="ml-2 text-xs font-semibold uppercase tracking-[0.1em] text-brasa" onClick={() => setDate(today)}>
+              Hoy
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-6 grid grid-cols-2 gap-px bg-carbon/10 md:grid-cols-4">
+        {[
+          ["Reservas", reservas.length],
+          ["Personas", personas(reservas)],
+          ["Confirmadas", reservas.filter((r) => r.status === "confirmed").length],
+          ["Pendientes o en espera", reservas.filter((r) => r.status === "pending" || r.status === "waitlist").length],
+        ].map(([k, v]) => (
+          <div key={k} className="bg-white p-5">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-tinta">{k}</p>
+            <p className="display mt-2 text-4xl">{v}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_360px]">
+        <div>
+          {loading && !data ? (
+            <div className="space-y-2">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="skeleton h-16" />
+              ))}
+            </div>
+          ) : !porHora.length ? (
+            <div className="border border-dashed border-carbon/20 bg-white/50 p-12 text-center text-tinta">No hay reservas para este día.</div>
+          ) : (
+            <div className={`space-y-6 transition-opacity ${loading ? "opacity-60" : ""}`}>
+              {porHora.map(([hora, list]) => (
+                <section key={hora}>
+                  <div className="flex items-baseline justify-between border-b border-carbon/15 pb-2">
+                    <h2 className="display text-2xl tabular-nums">{hora} h</h2>
+                    <span className="text-xs text-tinta">
+                      {list.length} {list.length === 1 ? "reserva" : "reservas"} · {personas(list)} personas
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-carbon/10 bg-white">
+                    {list.map((r) => (
+                      <li key={r.id}>
+                        <button
+                          onClick={() => {
+                            setOpenId(r.id);
+                            setConfirmCancel(false);
+                          }}
+                          className={`flex w-full items-center gap-4 p-4 text-left transition hover:bg-hueso-2 ${openId === r.id ? "bg-hueso-2" : ""}`}
+                        >
+                          <span className="flex h-12 w-12 shrink-0 flex-col items-center justify-center border border-carbon/15">
+                            <span className="display text-xl leading-none tabular-nums">{r.partySize}</span>
+                            <span className="text-[9px] uppercase tracking-[0.1em] text-tinta">pers.</span>
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-semibold">{r.name}</span>
+                            <span className="block text-xs text-tinta">{r.seating === "afuera" ? "Afuera" : "Adentro"}</span>
+                          </span>
+                          <span className={`shrink-0 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${STATUS[r.status].cls}`}>
+                            {STATUS[r.status].label}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          {!sel ? (
+            <div className="border border-dashed border-carbon/20 bg-white/50 p-8 text-center text-sm text-tinta">
+              Tocá una reserva para ver sus datos y las acciones.
+            </div>
+          ) : (
+            <div className="bg-white p-6" data-testid="agenda-detalle">
+              <p className="text-xs text-tinta">
+                {sel.time} h · {sel.code}
+              </p>
+              <h3 className="display mt-1 text-2xl">{sel.name}</h3>
+              <span className={`mt-2 inline-block px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] ${STATUS[sel.status].cls}`}>
+                {STATUS[sel.status].label}
+              </span>
+
+              <dl className="mt-5 space-y-3 text-sm">
+                <Fila k="Personas" v={String(sel.partySize)} />
+                <Fila k="Ubicación" v={sel.seating === "afuera" ? "Afuera" : "Adentro"} />
+                <Fila
+                  k="Teléfono"
+                  v={
+                    <a href={`tel:${sel.phone.replace(/[^\d+]/g, "")}`} className="hover:text-brasa">
+                      {sel.phone}
+                    </a>
+                  }
+                />
+                <Fila
+                  k="Correo"
+                  v={
+                    <a href={`mailto:${sel.email}`} className="break-all hover:text-brasa">
+                      {sel.email}
+                    </a>
+                  }
+                />
+                {sel.comments && <Fila k="Comentarios" v={`“${sel.comments}”`} />}
+                {sel.adminNotes && <Fila k="Nota interna" v={sel.adminNotes} />}
+              </dl>
+
+              <div className="mt-6 grid gap-2">
+                {sel.status === "pending" && (
+                  <Btn tone="primary" onClick={() => act(sel, { action: "status", status: "confirmed" }, "Mesa confirmada")}>
+                    Confirmar mesa
+                  </Btn>
+                )}
+                {sel.status === "waitlist" && (
+                  <Btn tone="primary" onClick={() => act(sel, { action: "ready" }, "Avisamos que la mesa está lista")}>
+                    Mesa lista
+                  </Btn>
+                )}
+                {pasado && (
+                  <>
+                    <Btn onClick={() => act(sel, { action: "status", status: "completed" }, "Marcada como asistió")}>Asistió</Btn>
+                    <Btn onClick={() => act(sel, { action: "no_show" }, "Marcada como no asistió")}>No asistió</Btn>
+                  </>
+                )}
+                {confirmCancel ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Btn tone="danger" onClick={() => act(sel, { action: "status", status: "cancelled" }, "Reserva cancelada")}>
+                      Sí, cancelar
+                    </Btn>
+                    <Btn onClick={() => setConfirmCancel(false)}>No</Btn>
+                  </div>
+                ) : (
+                  <Btn tone="danger" onClick={() => setConfirmCancel(true)}>
+                    Cancelar reserva
+                  </Btn>
+                )}
+                <p className="mt-1 text-xs text-tinta">Para modificar la reserva, usá la pestaña Reservas.</p>
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Fila({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 border-b border-carbon/10 pb-2">
+      <dt className="shrink-0 text-tinta">{k}</dt>
+      <dd className="min-w-0 text-right">{v}</dd>
+    </div>
+  );
+}
+
 const WEEK = [
   [1, "Lunes"],
   [2, "Martes"],
