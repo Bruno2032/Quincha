@@ -34,6 +34,7 @@ export const metadata: Metadata = {
     images: [shareImage],
   },
   robots: { index: true, follow: true },
+  verification: { google: "tJG_MmHloC6uus_KjOiUEJRcp6oVWAG3UBAoqnDJ73I" },
 };
 
 export const viewport: Viewport = {
